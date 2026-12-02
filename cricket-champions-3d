@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Cricket Champions 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07140f;color:#fff;font-family:system-ui,Arial}
+#game{position:fixed;inset:0}canvas{display:block}
+#top{position:absolute;top:env(safe-area-inset-top,8px);left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:12px;pointer-events:none}
+.panel{background:#07140fce;border:1px solid #ffffff30;border-radius:14px;padding:9px 13px;backdrop-filter:blur(8px);box-shadow:0 5px 18px #0005}
+#score{font-size:24px;font-weight:900;color:#ffe36b}#meta{font-size:12px;color:#d4e5d9}
+#status{position:absolute;top:105px;left:50%;transform:translateX(-50%);background:#06130edb;padding:9px 16px;border-radius:30px;font-weight:700;text-align:center;white-space:nowrap;max-width:90%;font-size:13px}
+#bottom{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom,0px));left:0;right:0;padding:10px;display:flex;justify-content:space-between;align-items:end;gap:10px}
+.controls{display:grid;grid-template-columns:repeat(3, minmax(58px,1fr));gap:7px}
+button{border:1px solid #ffffff55;background:linear-gradient(#285b3b,#123522);color:white;border-radius:13px;padding:13px 10px;font-weight:800;font-size:13px;box-shadow:0 4px 0 #071b11;touch-action:manipulation}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #071b11}
+#hit{background:linear-gradient(#f6d65e,#c58b1d);color:#201600;font-size:17px;min-width:100px;min-height:64px}
+#start{position:absolute;inset:0;background:#04110ed9;display:grid;place-items:center;padding:25px;text-align:center}
+#start .card{max-width:380px;background:#10291d;border:1px solid #ffffff35;border-radius:22px;padding:24px;box-shadow:0 20px 70px #0009}
+h1{margin:0 0 7px;color:#ffe16b;font-size:27px}p{color:#d2e4d8;line-height:1.5;font-size:14px}
+#start button{font-size:16px;padding:15px 28px;background:linear-gradient(#ffe477,#d59b20);color:#201600}
+#hint{font-size:11px;color:#b7c9bd;margin-top:10px}
+@media(min-width:700px){#bottom{justify-content:center;gap:60px}.controls{max-width:360px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top">
+ <div class="panel"><div id="score">0 / 0</div><div id="meta">OVERS 0.0 · T20</div></div>
+ <div class="panel" style="text-align:right"><b>IND XI</b><div id="target" style="font-size:12px;color:#ffe16b">TARGET 36</div></div>
+</div>
+<div id="status">Ready to play</div>
+<div id="bottom">
+ <div class="controls">
+  <button onclick="chooseShot('DEFEND')">DEFEND</button>
+  <button onclick="chooseShot('DRIVE')">DRIVE</button>
+  <button onclick="chooseShot('LOFT')">LOFT</button>
+  <button onclick="chooseShot('PULL')">PULL</button>
+  <button onclick="chooseShot('CUT')">CUT</button>
+  <button onclick="chooseShot('SWEEP')">SWEEP</button>
+ </div>
+ <button id="hit" onclick="swing()">🏏<br>SHOT</button>
+</div>
+<div id="start"><div class="card">
+ <h1>🏏 CRICKET CHAMPIONS 3D</h1>
+ <p>A 3D batting challenge. Watch the bowler, pick your shot, and tap SHOT as the ball reaches you. Timing and shot choice matter!</p>
+ <button onclick="begin()">START MATCH</button>
+ <div id="hint">Mobile landscape is recommended · 6-over demo match</div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>
+<script>
+let scene,camera,renderer,clock,ball,bat,ballVel=null,ballActive=false,deliveryTime=0,shot='DRIVE',swingAt=0,batPivot;
+let runs=0,wickets=0,balls=0,matchOver=false,anim=0,particles=[];
+const $=id=>document.getElementById(id);
+function mat(c,rough=0.85){return new THREE.MeshStandardMaterial({color:c,roughness:rough})}
+function box(w,h,d,m,x,y,z){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);scene.add(o);return o}
+function sphere(r,m,x,y,z){let o=new THREE.Mesh(new THREE.SphereGeometry(r,18,14),m);o.position.set(x,y,z);scene.add(o);return o}
+function cylinder(rt,rb,h,m,x,y,z){let o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,16),m);o.position.set(x,y,z);scene.add(o);return o}
+function makePerson(x,z,shirt,role){
+ let g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+ let skin=mat('#bd805b'),cloth=mat(shirt),dark=mat('#18232b'),white=mat('#eeeeea');
+ let torso=new THREE.Mesh(new THREE.CylinderGeometry(.25,.31,.85,12),cloth);torso.position.y=1.25;g.add(torso);
+ let head=new THREE.Mesh(new THREE.SphereGeometry(.19,16,12),skin);head.position.y=1.86;g.add(head);
+ let cap=new THREE.Mesh(new THREE.SphereGeometry(.205,16,8,0,Math.PI*2,0,Math.PI/2),mat('#162a20'));cap.position.y=2.02;g.add(cap);
+ for(let s of [-1,1]){
+  let arm=new THREE.Mesh(new THREE.CylinderGeometry(.075,.09,.65,10),cloth);arm.position.set(s*.31,1.32,0);arm.rotation.z=s*.2;g.add(arm);
+  let leg=new THREE.Mesh(new THREE.CylinderGeometry(.09,.12,.78,10),dark);leg.position.set(s*.13,.43,0);g.add(leg);
+  let shoe=new THREE.Mesh(new THREE.BoxGeometry(.22,.1,.34),white);shoe.position.set(s*.13,.08,.06);g.add(shoe);
+ }
+ if(role==='batter'){
+  let pads=new THREE.Mesh(new THREE.BoxGeometry(.28,.55,.18),white);pads.position.set(.13,.48,-.12);g.add(pads);
+  batPivot=new THREE.Group();batPivot.position.set(.42,1.15,-.1);g.add(batPivot);
+  let blade=new THREE.Mesh(new THREE.BoxGeometry(.16,.95,.09),mat('#d9b477'));blade.position.y=-.35;blade.rotation.z=-.12;batPivot.add(blade);
+  let handle=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.28,8),mat('#49301e'));handle.position.y=.25;batPivot.add(handle);
+ }
+ return g;
+}
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color('#83c9ec');scene.fog=new THREE.Fog('#83c9ec',35,95);
+ camera=new THREE.PerspectiveCamera(54,innerWidth/innerHeight,.1,150);camera.position.set(0,5.8,11.5);camera.lookAt(0,1,0);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;$('game').appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight('#e8f7ff','#31522c',2));
+ let sun=new THREE.DirectionalLight('#fff2d5',2.2);sun.position.set(-8,14,7);sun.castShadow=true;scene.add(sun);
+ let grass=mat('#278344');let ground=new THREE.Mesh(new THREE.CircleGeometry(33,80),grass);ground.rotation.x=-Math.PI/2;ground.position.y=-.05;scene.add(ground);
+ let inner=new THREE.Mesh(new THREE.CircleGeometry(18,80),mat('#32934a'));inner.rotation.x=-Math.PI/2;inner.position.y=-.035;scene.add(inner);
+ // boundary rope
+ let ring=new THREE.Mesh(new THREE.TorusGeometry(24,.075,8,120),mat('#f5e7bd'));ring.rotation.x=Math.PI/2;ring.position.y=.12;scene.add(ring);
+ // pitch and crease
+ box(3.2,.07,19,mat('#bd9b6b'),0,.02,0);
+ for(let z of [-7.5,-6.9,6.9,7.5])box(3.1,.025,.045,mat('#fff2d0'),0,.07,z);
+ // stumps
+ for(let z of [-7.1,7.1])for(let x of [-.22,0,.22])cylinder(.045,.045,.78,mat('#eee1b7'),x,.45,z);
+ // stadium seating rings
+ for(let i=0;i<3;i++){let ring2=new THREE.Mesh(new THREE.TorusGeometry(27+i*2,.55,8,100),mat(['#536c75','#b7b9b2','#d3d0bb'][i]));ring2.rotation.x=Math.PI/2;ring2.position.y=1+i*.7;scene.add(ring2)}
+ // crowd dots around edge
+ for(let i=0;i<500;i++){let a=Math.random()*Math.PI*2,r=27+Math.random()*4;let o=sphere(.08,mat(['#e7d9bd','#d14c42','#244f9b','#f0d34f'][i%4]),Math.cos(a)*r,.6+Math.random()*1.4,Math.sin(a)*r);o.scale.y=1.6}
+ makePerson(0,5.7,'#1670d2','batter');
+ makePerson(0,-8.7,'#b92c28','bowler');
+ for(let p of [[-5,-4],[5,-4],[-9,1],[9,1],[-12,-8],[12,-8],[-7,10],[7,10],[0,-16]])makePerson(p[0],p[1],'#174b9b','field');
+ ball=sphere(.115,mat('#c62828',.35),0,1,-8);
+ clock=new THREE.Clock();window.addEventListener('resize',resize);animate();
+}
+function resize(){if(!camera)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function updateScore(){ $('score').textContent=runs+' / '+wickets;$('meta').textContent='OVERS '+Math.floor(balls/6)+'.'+balls%6+' · T20';}
+function say(t){$('status').textContent=t}
+function begin(){ $('start').style.display='none';runs=0;wickets=0;balls=0;matchOver=false;updateScore();say('Bowler is running in…');setTimeout(deliver,700)}
+function deliver(){if(matchOver)return;if(ballActive)return;ball.position.set((Math.random()-.5)*.55,1.25,-8.1);ballVel=new THREE.Vector3((Math.random()-.5)*.012,-.004,.20+Math.random()*.045);ballActive=true;deliveryTime=0;swingAt=0;batPivot.rotation.x=0;batPivot.rotation.z=0;say('Watch the ball… choose a shot!')}
+function chooseShot(s){shot=s;say(s+' selected — time your shot!')}
+function swing(){if(!ballActive){say('Wait for the delivery!');return}if(swingAt>0)return;swingAt=1;batPivot.rotation.z=-1.15;setTimeout(()=>{if(batPivot)batPivot.rotation.z=.05},240)}
+function resolveHit(){
+ let timing=Math.abs(ball.position.z-5.2),quality=timing<.65?2:timing<1.25?1:0;
+ if(shot==='DEFEND')quality=Math.max(0,quality-1);
+ let value=0;
+ if(quality===2){value=shot==='LOFT'?(Math.random()<.65?6:4):shot==='DRIVE'?(Math.random()<.38?4:2):shot==='PULL'?(Math.random()<.35?4:2):shot==='CUT'?(Math.random()<.3?4:2):shot==='SWEEP'?(Math.random()<.25?4:2):1}
+ else if(quality===1)value=shot==='DEFEND'?0:(Math.random()<.55?1:2);
+ else value=0;
+ if(quality===0){say('Missed the timing!');return false}
+ runs+=value;balls++;updateScore();say(value===6?'SIX! What a shot! 🔥':value===4?'FOUR! Beautiful boundary!':value?value+' run(s) — well played!':'Solid defence!');return true;
+}
+function finishBall(){if(!ballActive)return;ballActive=false;balls++;if(Math.random()<.17&&swingAt===0){wickets++;say('OUT! The bowler gets the wicket!')}updateScore();if(wickets>=3||balls>=36){matchOver=true;say('INNINGS COMPLETE · '+runs+'/'+wickets);$('start').style.display='grid';$('start').querySelector('h1').textContent='🏆 INNINGS COMPLETE';$('start').querySelector('p').textContent='You scored '+runs+' runs in '+Math.floor(balls/6)+'.'+balls%6+' overs. Play another innings!';$('start').querySelector('button').textContent='PLAY AGAIN';return}setTimeout(deliver,1100)}
+function animate(){
+ requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);anim+=dt;
+ if(ballActive){deliveryTime+=dt;ball.position.addScaledVector(ballVel,dt*60);ball.position.y=Math.max(.12,ball.position.y+Math.sin(deliveryTime*7)*.004);
+  if(swingAt===1&&ball.position.z>4.1&&ball.position.z<6.0){let hit=resolveHit();if(hit){let a=shot==='PULL'?-1:shot==='CUT'?1:(Math.random()-.5)*1.4;ballVel.set(a*.17,.12+Math.random()*.12,-.23);swingAt=2}}
+  if(ball.position.z>9||ball.position.y<.2||deliveryTime>5){finishBall()}
+ }
+ if(batPivot){if(swingAt===1)batPivot.rotation.z=-1.05;else if(swingAt===2)batPivot.rotation.z=-.15}
+ renderer.render(scene,camera);
+}
+init();
+</script>
+</body></html>
